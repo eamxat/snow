@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Nieve Realista (Transparente)</title>
+  <title>Xat Snow Xatframe - Eam96</title>
   <style>
     /* =========================================
        AJUSTES GLOBALES (Fondo 100% transparente)
@@ -15,6 +15,8 @@
       margin: 0;
       padding: 0;
       overflow: hidden;
+      user-select: none;
+      -webkit-user-select: none;
     }
 
     /* =========================================
@@ -87,6 +89,8 @@
       let flakes = [];
       let lastTime = 0;
       let elapsedTime = 0;
+      let isSnowActive = true;
+      let animationFrameId = null;
 
       // =========================================
       // PRE-RENDER DE TEXTURAS DE NIEVE REALISTA
@@ -215,11 +219,9 @@
 
           this.sprite = dotSprites[layer.spriteIdx];
 
-          // Rotación y suave balanceo 3D para los copos SVG
+          // Rotación suave para los copos SVG (sin efecto pulse/escala)
           this.angle = randomRange(0, Math.PI * 2);
           this.rotationSpeed = randomRange(-0.9, 0.9);
-          this.tumbleFreq = randomRange(0.7, 1.7);
-          this.tumblePhase = randomRange(0, Math.PI * 2);
 
           this.currentOpacity = 0;
         }
@@ -276,7 +278,7 @@
           }
         }
 
-        draw(context, elapsed) {
+        draw(context) {
           if (this.currentOpacity <= 0.005) return;
 
           const half = this.size / 2;
@@ -284,11 +286,8 @@
           context.globalAlpha = this.currentOpacity;
 
           if (this.isSvg && svgLoaded) {
-            // Ligera inclinación 3D para que el cristal SVG parezca girar en el aire
-            const tumbleScale = 0.72 + 0.28 * Math.abs(Math.cos(elapsed * this.tumbleFreq + this.tumblePhase));
             context.translate(this.x, this.y);
             context.rotate(this.angle);
-            context.scale(tumbleScale, 1);
             context.drawImage(svgImage, -half, -half, this.size, this.size);
           } else {
             context.drawImage(this.sprite, this.x - half, this.y - half, this.size, this.size);
@@ -335,6 +334,8 @@
       // BUCLE PRINCIPAL DE ANIMACIÓN
       // =========================================
       function animate(timestamp) {
+        if (!isSnowActive) return;
+
         try {
           if (!lastTime) lastTime = timestamp;
           const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
@@ -348,22 +349,71 @@
 
           for (let i = 0; i < flakes.length; i++) {
             flakes[i].update(dt, elapsedTime, globalWind);
-            flakes[i].draw(ctx, elapsedTime);
+            flakes[i].draw(ctx);
           }
         } catch (err) {
           console.error('Error en el bucle de nieve:', err);
         }
 
-        requestAnimationFrame(animate);
+        animationFrameId = requestAnimationFrame(animate);
       }
+
+      // =========================================
+      // ACTIVAR / DESACTIVAR NIEVE AL DAR CLIC
+      // =========================================
+      function toggleSnow() {
+        isSnowActive = !isSnowActive;
+
+        if (!isSnowActive) {
+          if (animationFrameId !== null) {
+            cancelAnimationFrame(animationFrameId);
+            animationFrameId = null;
+          }
+          ctx.clearRect(0, 0, width, height);
+        } else {
+          lastTime = 0;
+          animationFrameId = requestAnimationFrame(animate);
+        }
+      }
+
+      // =========================================
+      // BLOQUEO DE F12, CLIC DERECHO E INSPECCIÓN
+      // =========================================
+      document.addEventListener('contextmenu', (e) => {
+        e.preventDefault();
+      });
+
+      document.addEventListener('keydown', (e) => {
+        const key = e.key ? e.key.toUpperCase() : '';
+        const isCtrlOrCmd = e.ctrlKey || e.metaKey;
+
+        if (
+          e.key === 'F12' ||
+          e.keyCode === 123 ||
+          (isCtrlOrCmd && e.shiftKey && (key === 'I' || key === 'J' || key === 'C')) ||
+          (isCtrlOrCmd && (key === 'U' || key === 'S'))
+        ) {
+          e.preventDefault();
+          e.stopPropagation();
+          return false;
+        }
+      });
 
       // =========================================
       // INICIALIZACIÓN
       // =========================================
-      window.addEventListener('resize', resizeCanvas);
+      document.addEventListener('click', toggleSnow);
+      window.addEventListener('resize', () => {
+        resizeCanvas();
+        if (!isSnowActive) {
+          ctx.clearRect(0, 0, width, height);
+        }
+      });
       window.addEventListener('load', () => {
         resizeCanvas();
-        requestAnimationFrame(animate);
+        if (isSnowActive) {
+          animationFrameId = requestAnimationFrame(animate);
+        }
       });
     })();
   </script>
