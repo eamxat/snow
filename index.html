@@ -40,38 +40,40 @@
   <script>
     (() => {
       // =========================================
-      // CONFIGURACIÓN PRINCIPAL DE LA NIEVE
+      // CONFIGURACIÓN PRINCIPAL DE NIEVE REALISTA
       // =========================================
       const CONFIG = {
         // URL del copo de nieve SVG personalizado
         svgUrl: 'https://raw.githubusercontent.com/eamxat/Images/d7b5123c6de8e9d6acfac9e2a85d5be02c584aeb/snow.svg',
 
-        // Densidad ligera y dispersa (se ajusta automáticamente al tamaño de pantalla)
-        baseFlakeCount: 32,
-        minFlakeCount: 18,
-        maxFlakeCount: 52,
+        // Cantidad natural de copos (se adapta al tamaño de la pantalla)
+        baseFlakeCount: 155,
+        minFlakeCount: 75,
+        maxFlakeCount: 240,
 
-        // Porcentaje de copos SVG frente a bolitas de nieve (0.32 = 32% copos SVG, 68% bolitas)
-        svgRatio: 0.32,
+        // Proporción de copos SVG (18% copos detallados SVG, 82% copos de nieve suaves)
+        svgRatio: 0.18,
 
-        // Capas de profundidad para lograr tamaños muy variados y realistas
+        // 3 capas de profundidad con tamaños pequeños y realistas
         layers: [
-          // Capa lejana (45%): copos más pequeños, lentos y sutiles
-          { weight: 0.45, dotMin: 14, dotMax: 28, svgMin: 20, svgMax: 34, depthMin: 0.0, depthMax: 0.3, spriteIdx: 0 },
-          // Capa intermedia (35%): copos medianos con caída natural
-          { weight: 0.35, dotMin: 30, dotMax: 56, svgMin: 36, svgMax: 60, depthMin: 0.35, depthMax: 0.7, spriteIdx: 1 },
-          // Primer plano (20%): copos grandes (60-90px), más espaciados y suavemente desenfocados
-          { weight: 0.20, dotMin: 60, dotMax: 90, svgMin: 62, svgMax: 92, depthMin: 0.75, depthMax: 1.0, spriteIdx: 2 }
+          // Capa lejana (52%): nieve fina y distante, caída lenta y sutil
+          { weight: 0.52, dotMin: 2.2, dotMax: 5.0, svgMin: 9, svgMax: 14, depthMin: 0.05, depthMax: 0.35, spriteIdx: 0 },
+          // Capa intermedia (36%): copos naturales de tamaño real
+          { weight: 0.36, dotMin: 5.2, dotMax: 9.5, svgMin: 14, svgMax: 21, depthMin: 0.38, depthMax: 0.72, spriteIdx: 1 },
+          // Primer plano (12%): algunos copos más cercanos y ligeramente desenfocados
+          { weight: 0.12, dotMin: 10.0, dotMax: 16.5, svgMin: 21, svgMax: 28, depthMin: 0.75, depthMax: 1.0, spriteIdx: 2 }
         ],
 
         // Velocidad de caída (píxeles por segundo) según profundidad
-        minFallSpeed: 22,
-        maxFallSpeed: 88,
+        minFallSpeed: 24,
+        maxFallSpeed: 82,
 
-        // Brisa suave y balanceo independiente para mayor dispersión
-        windSpeed: 10,
-        swayAmplitudeMin: 20,
-        swayAmplitudeMax: 68
+        // Rango de desvanecimiento (fade out) en la parte inferior de la pantalla
+        // Cada copo empieza a desaparecer entre el 70% y 84% de la altura
+        fadeStartMin: 0.70,
+        fadeStartMax: 0.84,
+        fadeEndMin: 0.94,
+        fadeEndMax: 1.0
       };
 
       const canvas = document.getElementById('snow-canvas');
@@ -87,10 +89,10 @@
       let elapsedTime = 0;
 
       // =========================================
-      // PRE-RENDER DE TEXTURAS DE NIEVE (BOKEH)
+      // PRE-RENDER DE TEXTURAS DE NIEVE REALISTA
       // =========================================
-      function createSnowDotSprite(softness) {
-        const size = 128;
+      function createSnowSprite(coreStop, midStop) {
+        const size = 64;
         const offscreen = document.createElement('canvas');
         offscreen.width = size;
         offscreen.height = size;
@@ -99,8 +101,8 @@
         const half = size / 2;
         const grad = octx.createRadialGradient(half, half, 0, half, half, half);
         grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
-        grad.addColorStop(softness, 'rgba(255, 255, 255, 0.92)');
-        grad.addColorStop(Math.min(0.95, softness + 0.25), 'rgba(240, 248, 255, 0.35)');
+        grad.addColorStop(coreStop, 'rgba(255, 255, 255, 0.92)');
+        grad.addColorStop(midStop, 'rgba(238, 247, 255, 0.32)');
         grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
 
         octx.fillStyle = grad;
@@ -108,11 +110,11 @@
         return offscreen;
       }
 
-      // 3 niveles de suavidad: lejano (más definido), medio y cercano (bokeh suave)
+      // Texturas por profundidad: lejano (más definido), medio y cercano (suave)
       const dotSprites = [
-        createSnowDotSprite(0.55),
-        createSnowDotSprite(0.42),
-        createSnowDotSprite(0.28)
+        createSnowSprite(0.45, 0.78),
+        createSnowSprite(0.35, 0.72),
+        createSnowSprite(0.22, 0.62)
       ];
 
       // =========================================
@@ -129,12 +131,10 @@
       };
       svgImage.src = CONFIG.svgUrl;
 
-      // Utilidad para generar números aleatorios en un rango
       function randomRange(min, max) {
         return Math.random() * (max - min) + min;
       }
 
-      // Selecciona una capa de profundidad al azar según su peso
       function pickDepthLayer() {
         const r = Math.random();
         let acc = 0;
@@ -145,8 +145,17 @@
         return CONFIG.layers[CONFIG.layers.length - 1];
       }
 
+      // Brisa global orgánica que cambia suavemente con el tiempo (ráfagas reales)
+      function getGlobalWind(time) {
+        return (
+          Math.sin(time * 0.18) * 14 +
+          Math.sin(time * 0.43 + 1.4) * 7 +
+          Math.cos(time * 0.11) * 5
+        );
+      }
+
       // =========================================
-      // CLASE PARA CADA PARTÍCULA DE NIEVE
+      // CLASE PARA CADA COPO DE NIEVE
       // =========================================
       class Snowflake {
         constructor(startRandomY = false) {
@@ -154,70 +163,112 @@
         }
 
         reset(startRandomY = false) {
-          // Decide al azar si será un copo SVG o una bolita blanca de nieve
+          const layer = pickDepthLayer();
           this.isSvg = Math.random() < CONFIG.svgRatio;
 
-          // Asignar capa de profundidad para variedad realista de tamaños
-          const layer = pickDepthLayer();
           if (this.isSvg) {
             this.size = randomRange(layer.svgMin, layer.svgMax);
           } else {
             this.size = randomRange(layer.dotMin, layer.dotMax);
           }
 
-          // Factor de profundidad dentro de la capa (0 = lejano, 1 = cercano)
+          // Profundidad normalizada (0 = muy lejos, 1 = primer plano)
           const minS = this.isSvg ? layer.svgMin : layer.dotMin;
           const maxS = this.isSvg ? layer.svgMax : layer.dotMax;
-          const localRatio = (this.size - minS) / Math.max(1, maxS - minS);
-          const depth = layer.depthMin + localRatio * (layer.depthMax - layer.depthMin);
+          const localRatio = (this.size - minS) / Math.max(0.1, maxS - minS);
+          this.depth = layer.depthMin + localRatio * (layer.depthMax - layer.depthMin);
 
-          // Posición inicial muy dispersa horizontal y verticalmente
-          this.x = randomRange(-this.size, width + this.size);
+          // Posición inicial dispersa
+          this.x = randomRange(-40, width + 40);
           this.y = startRandomY
-            ? randomRange(-height * 0.35, height * 1.05)
-            : randomRange(-height * 0.45 - this.size, -this.size * 1.2);
+            ? randomRange(-30, height * 0.98)
+            : randomRange(-height * 0.25 - this.size, -this.size - 8);
 
-          // Velocidad de caída proporcional al tamaño y profundidad (efecto paralaje)
-          const speedBase = CONFIG.minFallSpeed + depth * (CONFIG.maxFallSpeed - CONFIG.minFallSpeed);
-          this.vy = speedBase * randomRange(0.8, 1.22);
+          // Velocidad vertical natural con ligera variación individual
+          const baseSpeed = CONFIG.minFallSpeed + this.depth * (CONFIG.maxFallSpeed - CONFIG.minFallSpeed);
+          this.vy = baseSpeed * randomRange(0.78, 1.22);
 
-          // Deriva lateral independiente para que los copos no caigan en bloque
-          this.vxBase = CONFIG.windSpeed * (0.2 + depth * 0.9) * randomRange(0.2, 1.6) + randomRange(-6, 6);
-          this.swayAmp = randomRange(CONFIG.swayAmplitudeMin, CONFIG.swayAmplitudeMax) * (0.6 + depth * 0.5);
-          this.swayFreq = randomRange(0.35, 1.05);
-          this.swayPhase = randomRange(0, Math.PI * 2);
+          // Física de turbulencia y aleteo (dos armónicos para evitar movimiento robótico)
+          this.windFactor = (0.35 + this.depth * 0.85) * randomRange(0.75, 1.25);
+          this.driftOffset = randomRange(-8, 8);
+          this.flutterAmp1 = randomRange(10, 28) * (0.65 + this.depth * 0.5);
+          this.flutterFreq1 = randomRange(0.55, 1.35);
+          this.flutterPhase1 = randomRange(0, Math.PI * 2);
 
-          // Opacidad progresiva según cercanía para dar sensación de aire y distancia
-          const baseOpacity = 0.38 + depth * 0.54;
-          this.opacity = this.isSvg
-            ? Math.min(0.95, baseOpacity * randomRange(0.85, 1.15))
-            : Math.min(0.92, baseOpacity * randomRange(0.78, 1.08));
+          this.flutterAmp2 = randomRange(4, 12);
+          this.flutterFreq2 = randomRange(1.4, 2.6);
+          this.flutterPhase2 = randomRange(0, Math.PI * 2);
 
-          // Textura acorde a la capa (los cercanos más difuminados tipo bokeh)
+          // Pequeña fluctuación vertical (el copo planea ligeramente con el aire)
+          this.bobAmp = randomRange(3, 10);
+          this.bobFreq = randomRange(0.8, 1.8);
+          this.bobPhase = randomRange(0, Math.PI * 2);
+
+          // Opacidad base acorde a la distancia
+          this.baseOpacity = this.isSvg
+            ? randomRange(0.50, 0.92) * (0.65 + this.depth * 0.35)
+            : randomRange(0.42, 0.90) * (0.6 + this.depth * 0.4);
+
+          // Zona personalizada de fade-out para que desaparezcan de forma orgánica
+          this.fadeStartRatio = randomRange(CONFIG.fadeStartMin, CONFIG.fadeStartMax);
+          this.fadeEndRatio = randomRange(CONFIG.fadeEndMin, CONFIG.fadeEndMax);
+
           this.sprite = dotSprites[layer.spriteIdx];
 
-          // Rotación suave y variable exclusiva para los copos SVG
+          // Rotación y suave balanceo 3D para los copos SVG
           this.angle = randomRange(0, Math.PI * 2);
-          this.rotationSpeed = randomRange(-0.85, 0.85);
+          this.rotationSpeed = randomRange(-0.9, 0.9);
+          this.tumbleFreq = randomRange(0.7, 1.7);
+          this.tumblePhase = randomRange(0, Math.PI * 2);
+
+          this.currentOpacity = 0;
         }
 
-        update(dt, elapsed) {
-          // Movimiento vertical constante + balanceo sinusoidal suave
-          this.y += this.vy * dt;
-          this.x += this.vxBase * dt;
-          this.drawX = this.x + Math.sin(elapsed * this.swayFreq + this.swayPhase) * this.swayAmp;
+        update(dt, elapsed, globalWind) {
+          // Caída con ligero planeo vertical
+          const verticalFlutter = Math.sin(elapsed * this.bobFreq + this.bobPhase) * this.bobAmp;
+          this.y += Math.max(8, this.vy + verticalFlutter) * dt;
+
+          // Movimiento horizontal realista: brisa global + deriva + doble aleteo sinusoidal
+          const swayVelocity =
+            Math.cos(elapsed * this.flutterFreq1 + this.flutterPhase1) * this.flutterAmp1 +
+            Math.cos(elapsed * this.flutterFreq2 + this.flutterPhase2) * this.flutterAmp2;
+
+          this.x += (globalWind * this.windFactor + this.driftOffset + swayVelocity) * dt;
 
           if (this.isSvg) {
             this.angle += this.rotationSpeed * dt;
           }
 
-          // Reaparecer suavemente por arriba si sale por abajo
-          if (this.y - this.size > height + 20) {
+          // Cálculo del efecto FADE-IN (borde superior) y FADE-OUT (al caer al fondo)
+          let alphaFactor = 1;
+
+          // Fade-in sutil al entrar por arriba
+          const topFadeZone = Math.max(24, height * 0.06);
+          if (this.y < topFadeZone) {
+            alphaFactor = Math.max(0, Math.min(1, (this.y + this.size) / (topFadeZone + this.size)));
+          }
+
+          // Fade-out suave al acercarse al fondo hasta desaparecer por completo
+          const fadeStartY = height * this.fadeStartRatio;
+          const fadeEndY = height * this.fadeEndRatio;
+          if (this.y > fadeStartY) {
+            const progress = (this.y - fadeStartY) / Math.max(1, fadeEndY - fadeStartY);
+            // Curva suave (smoothstep inverso) para una desaparición muy natural
+            const t = Math.max(0, Math.min(1, progress));
+            const smoothFade = 1 - (t * t * (3 - 2 * t));
+            alphaFactor *= smoothFade;
+          }
+
+          this.currentOpacity = this.baseOpacity * alphaFactor;
+
+          // Cuando el copo desaparece por completo al caer, reaparece arriba
+          if (this.y >= fadeEndY || this.y - this.size > height) {
             this.reset(false);
           }
 
-          // Envolver horizontalmente si sale por los lados
-          const margin = this.size + this.swayAmp + 20;
+          // Envolver horizontalmente con margen cómodo
+          const margin = this.size + 40;
           if (this.x > width + margin) {
             this.x = -margin;
           } else if (this.x < -margin) {
@@ -225,17 +276,22 @@
           }
         }
 
-        draw(context) {
+        draw(context, elapsed) {
+          if (this.currentOpacity <= 0.005) return;
+
           const half = this.size / 2;
           context.save();
-          context.globalAlpha = this.opacity;
+          context.globalAlpha = this.currentOpacity;
 
           if (this.isSvg && svgLoaded) {
-            context.translate(this.drawX, this.y);
+            // Ligera inclinación 3D para que el cristal SVG parezca girar en el aire
+            const tumbleScale = 0.72 + 0.28 * Math.abs(Math.cos(elapsed * this.tumbleFreq + this.tumblePhase));
+            context.translate(this.x, this.y);
             context.rotate(this.angle);
+            context.scale(tumbleScale, 1);
             context.drawImage(svgImage, -half, -half, this.size, this.size);
           } else {
-            context.drawImage(this.sprite, this.drawX - half, this.y - half, this.size, this.size);
+            context.drawImage(this.sprite, this.x - half, this.y - half, this.size, this.size);
           }
 
           context.restore();
@@ -281,17 +337,18 @@
       function animate(timestamp) {
         try {
           if (!lastTime) lastTime = timestamp;
-          // Limitar dt para evitar saltos bruscos al cambiar de pestaña
           const dt = Math.min((timestamp - lastTime) / 1000, 0.05);
           lastTime = timestamp;
           elapsedTime += dt;
 
-          // Limpiar lienzo manteniendo transparencia total
+          // Limpiar lienzo manteniendo el fondo 100% transparente
           ctx.clearRect(0, 0, width, height);
 
+          const globalWind = getGlobalWind(elapsedTime);
+
           for (let i = 0; i < flakes.length; i++) {
-            flakes[i].update(dt, elapsedTime);
-            flakes[i].draw(ctx);
+            flakes[i].update(dt, elapsedTime, globalWind);
+            flakes[i].draw(ctx, elapsedTime);
           }
         } catch (err) {
           console.error('Error en el bucle de nieve:', err);
